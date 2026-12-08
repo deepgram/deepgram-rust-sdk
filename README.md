@@ -129,6 +129,24 @@ Enabling `reqwest-no-provider` without disabling default features does not
 remove AWS-LC: Cargo combines both feature sets. Choose only one provider
 feature for the process.
 
+### Flux STT
+
+The `listen` feature's Flux STT client (`dg.transcription().flux_request()`,
+`wss /v2/listen`) is demonstrated in
+[`examples/transcription/flux/`](examples/transcription/flux/).
+`Model::FluxGeneralEn` and `Model::FluxGeneralMulti` select the current
+default version of each model; the versioned variants
+(`Model::FluxGeneralEnV1_0`, `Model::FluxGeneralEnV1_5`,
+`Model::FluxGeneralMultiV1_0`, `Model::FluxGeneralMultiV1_5`) pin an exact
+model, and `Model::CustomId` sends any other name unchanged. Keyterms and
+language hints work the same way with a versioned name; language hints apply
+to the multilingual models.
+
+Once the `Connected` message arrives, `FluxHandle::model_info()` (or
+`FluxStream::model_info()`) returns the models serving the stream. It returns
+`None` when the server omits `model_info`, which older self-hosted servers
+do; see `multi_language.rs` for an example.
+
 ### Voice Agent
 
 The `agent` feature's live Voice Agent client (`Deepgram::agent().start()`)
