@@ -886,7 +886,7 @@ mod file_chunker {
 mod tests {
     use super::{ConfigureRequest, ConfigureWireMessage, ControlMessage};
     use crate::common::flux_response::ConfigureThresholds;
-    use crate::common::options::Options;
+    use crate::common::options::{Model, Options};
 
     /// Build the wire message exactly the way `FluxHandle::configure`
     /// builds it, then serialize. Centralized so the tests stay in
@@ -980,5 +980,46 @@ mod tests {
         let transcription = dg.transcription();
         let builder = transcription.flux_request_with_options(opts.clone());
         assert_eq!(builder.urlencoded().unwrap(), opts.urlencoded().unwrap())
+    }
+
+    #[test]
+    fn versioned_model_query_string() {
+        let dg = crate::Deepgram::new("token").unwrap();
+        let transcription = dg.transcription();
+
+        for (model, wire) in [
+            (Model::FluxGeneralEn, "model=flux-general-en"),
+            (Model::FluxGeneralEnV1_0, "model=flux-general-en-v1.0"),
+            (Model::FluxGeneralEnV1_5, "model=flux-general-en-v1.5"),
+            (Model::FluxGeneralMulti, "model=flux-general-multi"),
+            (Model::FluxGeneralMultiV1_0, "model=flux-general-multi-v1.0"),
+            (Model::FluxGeneralMultiV1_5, "model=flux-general-multi-v1.5"),
+            (
+                Model::CustomId("flux-general-xx-v9.9".to_string()),
+                "model=flux-general-xx-v9.9",
+            ),
+        ] {
+            let opts = Options::builder().model(model).build();
+            assert_eq!(
+                transcription
+                    .flux_request_with_options(opts)
+                    .urlencoded()
+                    .unwrap(),
+                wire
+            );
+        }
+
+        let opts = Options::builder()
+            .model(Model::FluxGeneralMultiV1_5)
+            .keyterms(["Deepgram", "customer service"])
+            .language_hint(["en", "es"])
+            .build();
+        assert_eq!(
+            transcription
+                .flux_request_with_options(opts)
+                .urlencoded()
+                .unwrap(),
+            "model=flux-general-multi-v1.5&keyterm=Deepgram&keyterm=customer+service&language_hint=en&language_hint=es"
+        );
     }
 }
