@@ -286,7 +286,10 @@ pub enum Model {
     /// Optimized for medical terminology and healthcare-specific speech patterns.
     Nova3Medical,
 
-    /// Flux conversational model for voice agents.
+    /// Flux STT conversational model for voice agents.
+    ///
+    /// The bare name uses the current default version; use a versioned
+    /// variant such as [`Model::FluxGeneralEnV1_5`] to pin an exact model.
     ///
     /// Designed for turn-based conversational speech recognition with automatic
     /// turn detection and end-of-turn confidence scoring. Optimized for voice
@@ -297,12 +300,28 @@ pub enum Model {
     /// [api]: https://developers.deepgram.com/reference/speech-to-text/listen-flux
     FluxGeneralEn,
 
-    /// Multilingual variant of the Flux conversational model.
+    /// Multilingual variant of the Flux STT conversational model.
     ///
     /// Supports code-switching across multiple languages. Combine with
     /// [`OptionsBuilder::language_hint`] to bias detection toward
-    /// specific BCP-47 codes.
+    /// specific BCP-47 codes. The bare name uses the current default
+    /// version; use a versioned variant such as
+    /// [`Model::FluxGeneralMultiV1_5`] to pin an exact model.
     FluxGeneralMulti,
+
+    /// Flux STT English model pinned to version 1.0 (`flux-general-en-v1.0`).
+    FluxGeneralEnV1_0,
+
+    /// Flux STT English model pinned to version 1.5 (`flux-general-en-v1.5`).
+    FluxGeneralEnV1_5,
+
+    /// Flux STT multilingual model pinned to version 1.0
+    /// (`flux-general-multi-v1.0`). Accepts language hints.
+    FluxGeneralMultiV1_0,
+
+    /// Flux STT multilingual model pinned to version 1.5
+    /// (`flux-general-multi-v1.5`). Accepts language hints.
+    FluxGeneralMultiV1_5,
 
     #[allow(missing_docs)]
     Nova2Meeting,
@@ -2638,6 +2657,10 @@ impl AsRef<str> for Model {
             Self::Nova3Medical => "nova-3-medical",
             Self::FluxGeneralEn => "flux-general-en",
             Self::FluxGeneralMulti => "flux-general-multi",
+            Self::FluxGeneralEnV1_0 => "flux-general-en-v1.0",
+            Self::FluxGeneralEnV1_5 => "flux-general-en-v1.5",
+            Self::FluxGeneralMultiV1_0 => "flux-general-multi-v1.0",
+            Self::FluxGeneralMultiV1_5 => "flux-general-multi-v1.5",
             Self::Nova2Meeting => "nova-2-meeting",
             Self::Nova2Phonecall => "nova-2-phonecall",
             Self::Nova2Finance => "nova-2-finance",
@@ -2708,6 +2731,10 @@ impl From<String> for Model {
             "nova-3-medical" => Self::Nova3Medical,
             "flux-general-en" => Self::FluxGeneralEn,
             "flux-general-multi" => Self::FluxGeneralMulti,
+            "flux-general-en-v1.0" => Self::FluxGeneralEnV1_0,
+            "flux-general-en-v1.5" => Self::FluxGeneralEnV1_5,
+            "flux-general-multi-v1.0" => Self::FluxGeneralMultiV1_0,
+            "flux-general-multi-v1.5" => Self::FluxGeneralMultiV1_5,
             "nova-2-meeting" => Self::Nova2Meeting,
             "nova-2-phonecall" => Self::Nova2Phonecall,
             "nova-2-finance" => Self::Nova2Finance,
@@ -2981,6 +3008,31 @@ mod from_string_tests {
                 Model::CustomId(wire.to_string()),
                 "`{wire}` must resolve to a named variant, not CustomId"
             );
+        }
+    }
+
+    #[test]
+    fn flux_stt_models_round_trip() {
+        let cases = [
+            (Model::FluxGeneralEn, "flux-general-en"),
+            (Model::FluxGeneralMulti, "flux-general-multi"),
+            (Model::FluxGeneralEnV1_0, "flux-general-en-v1.0"),
+            (Model::FluxGeneralEnV1_5, "flux-general-en-v1.5"),
+            (Model::FluxGeneralMultiV1_0, "flux-general-multi-v1.0"),
+            (Model::FluxGeneralMultiV1_5, "flux-general-multi-v1.5"),
+        ];
+
+        for (model, wire) in cases {
+            assert_eq!(model.as_ref(), wire, "{model:?} wire value");
+            assert_eq!(Model::from(wire.to_string()), model, "`{wire}` parses");
+        }
+
+        // Names the SDK does not recognize, including shorter or future
+        // version forms, stay usable as plain strings.
+        for wire in ["flux-general-en-v1", "flux-general-en-v9.9"] {
+            let model = Model::from(wire.to_string());
+            assert_eq!(model, Model::CustomId(wire.to_string()));
+            assert_eq!(model.as_ref(), wire);
         }
     }
 
