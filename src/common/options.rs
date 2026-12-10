@@ -310,6 +310,13 @@ pub enum Model {
     FluxGeneralMulti,
 
     /// Flux STT English model pinned to version 1.0 (`flux-general-en-v1.0`).
+    ///
+    /// The versioned Flux STT variants are for building requests.
+    /// `Model::from` does not map their names to these variants: it returns
+    /// [`Model::CustomId`] for them, as earlier releases did, so
+    /// `Model::from("flux-general-en-v1.5")` is not equal to
+    /// [`Model::FluxGeneralEnV1_5`]. Compare with `as_ref()` instead. The
+    /// name sent to the server is the same either way.
     FluxGeneralEnV1_0,
 
     /// Flux STT English model pinned to version 1.5 (`flux-general-en-v1.5`).
@@ -2731,10 +2738,6 @@ impl From<String> for Model {
             "nova-3-medical" => Self::Nova3Medical,
             "flux-general-en" => Self::FluxGeneralEn,
             "flux-general-multi" => Self::FluxGeneralMulti,
-            "flux-general-en-v1.0" => Self::FluxGeneralEnV1_0,
-            "flux-general-en-v1.5" => Self::FluxGeneralEnV1_5,
-            "flux-general-multi-v1.0" => Self::FluxGeneralMultiV1_0,
-            "flux-general-multi-v1.5" => Self::FluxGeneralMultiV1_5,
             "nova-2-meeting" => Self::Nova2Meeting,
             "nova-2-phonecall" => Self::Nova2Phonecall,
             "nova-2-finance" => Self::Nova2Finance,
@@ -3013,18 +3016,32 @@ mod from_string_tests {
 
     #[test]
     fn flux_stt_models_round_trip() {
-        let cases = [
+        let bare = [
             (Model::FluxGeneralEn, "flux-general-en"),
             (Model::FluxGeneralMulti, "flux-general-multi"),
+        ];
+        for (model, wire) in bare {
+            assert_eq!(model.as_ref(), wire, "{model:?} wire value");
+            assert_eq!(Model::from(wire.to_string()), model, "`{wire}` parses");
+        }
+
+        // The versioned variants send the expected name, but `Model::from`
+        // keeps returning `CustomId` for those names, as earlier releases
+        // did, so existing code that matches on `CustomId` keeps working.
+        let versioned = [
             (Model::FluxGeneralEnV1_0, "flux-general-en-v1.0"),
             (Model::FluxGeneralEnV1_5, "flux-general-en-v1.5"),
             (Model::FluxGeneralMultiV1_0, "flux-general-multi-v1.0"),
             (Model::FluxGeneralMultiV1_5, "flux-general-multi-v1.5"),
         ];
-
-        for (model, wire) in cases {
+        for (model, wire) in versioned {
             assert_eq!(model.as_ref(), wire, "{model:?} wire value");
-            assert_eq!(Model::from(wire.to_string()), model, "`{wire}` parses");
+            assert_eq!(
+                Model::from(wire.to_string()),
+                Model::CustomId(wire.to_string()),
+                "`{wire}` must still parse to CustomId"
+            );
+            assert_eq!(Model::from(wire.to_string()).as_ref(), model.as_ref());
         }
 
         // Names the SDK does not recognize, including shorter or future
