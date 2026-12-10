@@ -595,14 +595,12 @@ impl FluxHandle {
     /// Returns the models serving this request, from the `model_info` array
     /// of the server's `Connected` message.
     ///
-    /// When you request a bare model name such as `flux-general-en`, this can
-    /// report the exact model that served the stream. It is set before the
-    /// `Connected` message is delivered by [`FluxHandle::receive`], so it is
-    /// available once you have received [`FluxResponse::Connected`].
+    /// It is set before the `Connected` message is delivered by
+    /// [`FluxHandle::receive`], so it is available once you have received
+    /// [`FluxResponse::Connected`].
     ///
     /// Returns `None` until the `Connected` message arrives, and stays `None`
-    /// when the server omits `model_info`; older self-hosted servers do not
-    /// send it.
+    /// when the server sends no model information.
     pub fn model_info(&self) -> Option<Vec<FluxModelInfo>> {
         read_model_info(&self.model_info)
     }
@@ -871,8 +869,8 @@ impl FluxStream {
     /// of the server's `Connected` message.
     ///
     /// Available once the stream has yielded [`FluxResponse::Connected`].
-    /// Returns `None` until then, and stays `None` when the server omits
-    /// `model_info`; older self-hosted servers do not send it.
+    /// Returns `None` until then, and stays `None` when the server sends no
+    /// model information.
     pub fn model_info(&self) -> Option<Vec<FluxModelInfo>> {
         read_model_info(&self.model_info)
     }

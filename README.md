@@ -143,9 +143,9 @@ language hints work the same way with a versioned name; language hints apply
 to the multilingual models.
 
 Once the `Connected` message arrives, `FluxHandle::model_info()` (or
-`FluxStream::model_info()`) returns the models serving the stream. It returns
-`None` when the server omits `model_info`, which older self-hosted servers
-do; see `multi_language.rs` for an example.
+`FluxStream::model_info()`) returns the models serving this request. It
+returns `None` when the server sends no model information; see
+`multi_language.rs` for an example.
 
 ### Voice Agent
 

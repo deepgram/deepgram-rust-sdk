@@ -71,8 +71,8 @@ async fn main() -> Result<(), DeepgramError> {
                 sequence_id,
             } => {
                 println!("Connected: {} (seq: {})", request_id, sequence_id);
-                // model_info names the model serving the stream. Older
-                // self-hosted servers do not send it.
+                // model_info lists the models serving this request. It is
+                // None when the server sends no model information.
                 for model in results.model_info().unwrap_or_default() {
                     println!("Serving model: {} ({})", model.name, model.uuid);
                 }
