@@ -1,6 +1,7 @@
 /* Expected result from running this example program.
 Flux Request ID: <uuid>
 Connected: <uuid> (seq: 0)
+Serving model: <versioned model name> (<uuid>)
 
 ▶ [Turn 0] START — hint=[en, es]
 ✓ [Turn 0] END (conf: 0.92): Hola, ¿cómo estás?
@@ -44,6 +45,8 @@ async fn main() -> Result<(), DeepgramError> {
     let api_key = env::var("DEEPGRAM_API_KEY").expect("DEEPGRAM_API_KEY environment variable");
     let dg = Deepgram::new(&api_key)?;
 
+    // `FluxGeneralMulti` uses the current default version. Use a versioned
+    // variant such as `Model::FluxGeneralMultiV1_5` to pin an exact model.
     let options = Options::builder()
         .model(Model::FluxGeneralMulti)
         .language_hint(["en", "es"])
@@ -68,6 +71,11 @@ async fn main() -> Result<(), DeepgramError> {
                 sequence_id,
             } => {
                 println!("Connected: {} (seq: {})", request_id, sequence_id);
+                // model_info lists the models serving this request. It is
+                // None when the server sends no model information.
+                for model in results.model_info().unwrap_or_default() {
+                    println!("Serving model: {} ({})", model.name, model.uuid);
+                }
             }
             FluxResponse::TurnInfo {
                 event,

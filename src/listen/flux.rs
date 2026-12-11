@@ -12,6 +12,7 @@ use std::{
     error::Error,
     path::Path,
     pin::Pin,
+    sync::{Arc, Mutex, PoisonError},
     task::{Context, Poll},
     time::Duration,
 };
@@ -36,7 +37,7 @@ use uuid::Uuid;
 use self::file_chunker::FileChunker;
 use crate::{
     common::{
-        flux_response::{ConfigureThresholds, FluxResponse},
+        flux_response::{ConfigureThresholds, FluxModelInfo, FluxResponse},
         options::{Encoding, Options},
     },
     transport::{
@@ -224,6 +225,7 @@ impl FluxBuilder<'_> {
 
         let (tx, rx) = mpsc::channel(1);
         let request_id = handle.request_id();
+        let model_info = handle.model_info.clone();
         tokio::task::spawn(async move {
             let mut handle = handle;
             let mut tx = tx;
@@ -297,7 +299,11 @@ impl FluxBuilder<'_> {
                 }
             }
         });
-        Ok(FluxStream { rx, request_id })
+        Ok(FluxStream {
+            rx,
+            request_id,
+            model_info,
+        })
     }
 
     /// A low level interface to the Deepgram Flux websocket API.
@@ -393,11 +399,16 @@ enum ConfigureWireMessage<'a> {
     },
 }
 
+/// `model_info` from the `Connected` message, shared between the worker
+/// that reads frames and the handle or stream that exposes it.
+type SharedModelInfo = Arc<Mutex<Option<Vec<FluxModelInfo>>>>;
+
 #[derive(Debug)]
 pub struct FluxHandle {
     message_tx: Sender<WsMessage>,
     pub(crate) response_rx: Receiver<Result<FluxResponse>>,
     request_id: Option<Uuid>,
+    model_info: SharedModelInfo,
 }
 
 impl FluxHandle {
@@ -413,11 +424,18 @@ impl FluxHandle {
         {
             let (message_tx, message_rx) = mpsc::channel(256);
             let (response_tx, response_rx) = mpsc::channel(256);
-            tokio::task::spawn(run_flux_worker(transport, message_rx, response_tx));
+            let model_info = SharedModelInfo::default();
+            tokio::task::spawn(run_flux_worker(
+                transport,
+                message_rx,
+                response_tx,
+                model_info.clone(),
+            ));
             return Ok(FluxHandle {
                 message_tx,
                 response_rx,
                 request_id: None,
+                model_info,
             });
         }
 
@@ -472,17 +490,20 @@ impl FluxHandle {
 
         let (message_tx, message_rx) = mpsc::channel(256);
         let (response_tx, response_rx) = mpsc::channel(256);
+        let model_info = SharedModelInfo::default();
 
         tokio::task::spawn(run_flux_worker(
             Box::new(NativeStreamingTransport::new(ws_stream)),
             message_rx,
             response_tx,
+            model_info.clone(),
         ));
 
         Ok(FluxHandle {
             message_tx,
             response_rx,
             request_id,
+            model_info,
         })
     }
 
@@ -570,12 +591,33 @@ impl FluxHandle {
     pub fn request_id(&self) -> Option<Uuid> {
         self.request_id
     }
+
+    /// Returns the models serving this request, from the `model_info` array
+    /// of the server's `Connected` message.
+    ///
+    /// It is set before the `Connected` message is delivered by
+    /// [`FluxHandle::receive`], so it is available once you have received
+    /// [`FluxResponse::Connected`].
+    ///
+    /// Returns `None` until the `Connected` message arrives, and stays `None`
+    /// when the server sends no model information.
+    pub fn model_info(&self) -> Option<Vec<FluxModelInfo>> {
+        read_model_info(&self.model_info)
+    }
+}
+
+fn read_model_info(shared: &SharedModelInfo) -> Option<Vec<FluxModelInfo>> {
+    shared
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone()
 }
 
 async fn run_flux_worker(
     transport: BoxedStreamingTransport,
     mut message_rx: Receiver<WsMessage>,
     mut response_tx: Sender<Result<FluxResponse>>,
+    model_info: SharedModelInfo,
 ) -> Result<()> {
     // A sender reserved for the terminal transport error. A `futures` mpsc
     // channel holds `buffer + num_senders` messages, so a fresh clone brings
@@ -644,6 +686,11 @@ async fn run_flux_worker(
             Step::Inbound(response) => {
                 match response {
                     Some(Ok(TransportMessage::Text(response))) => {
+                        // Record `model_info` before forwarding `Connected`, so
+                        // it is readable as soon as the caller sees that message.
+                        if let Some(info) = FluxModelInfo::from_connected_frame(&response) {
+                            *model_info.lock().unwrap_or_else(PoisonError::into_inner) = Some(info);
+                        }
                         let response = serde_json::from_str(&response).map_err(DeepgramError::from);
                         // Capacity was reserved above, so this does not block.
                         if response_tx.start_send(response).is_err() {
@@ -794,6 +841,7 @@ pub struct FluxStream {
     #[pin]
     rx: Receiver<Result<FluxResponse>>,
     request_id: Option<Uuid>,
+    model_info: SharedModelInfo,
 }
 
 impl Stream for FluxStream {
@@ -815,6 +863,16 @@ impl FluxStream {
     /// the websocket upgrade response.
     pub fn request_id(&self) -> Option<Uuid> {
         self.request_id
+    }
+
+    /// Returns the models serving this request, from the `model_info` array
+    /// of the server's `Connected` message.
+    ///
+    /// Available once the stream has yielded [`FluxResponse::Connected`].
+    /// Returns `None` until then, and stays `None` when the server sends no
+    /// model information.
+    pub fn model_info(&self) -> Option<Vec<FluxModelInfo>> {
+        read_model_info(&self.model_info)
     }
 }
 
@@ -886,7 +944,7 @@ mod file_chunker {
 mod tests {
     use super::{ConfigureRequest, ConfigureWireMessage, ControlMessage};
     use crate::common::flux_response::ConfigureThresholds;
-    use crate::common::options::Options;
+    use crate::common::options::{Model, Options};
 
     /// Build the wire message exactly the way `FluxHandle::configure`
     /// builds it, then serialize. Centralized so the tests stay in
@@ -980,5 +1038,46 @@ mod tests {
         let transcription = dg.transcription();
         let builder = transcription.flux_request_with_options(opts.clone());
         assert_eq!(builder.urlencoded().unwrap(), opts.urlencoded().unwrap())
+    }
+
+    #[test]
+    fn versioned_model_query_string() {
+        let dg = crate::Deepgram::new("token").unwrap();
+        let transcription = dg.transcription();
+
+        for (model, wire) in [
+            (Model::FluxGeneralEn, "model=flux-general-en"),
+            (Model::FluxGeneralEnV1_0, "model=flux-general-en-v1.0"),
+            (Model::FluxGeneralEnV1_5, "model=flux-general-en-v1.5"),
+            (Model::FluxGeneralMulti, "model=flux-general-multi"),
+            (Model::FluxGeneralMultiV1_0, "model=flux-general-multi-v1.0"),
+            (Model::FluxGeneralMultiV1_5, "model=flux-general-multi-v1.5"),
+            (
+                Model::CustomId("flux-general-xx-v9.9".to_string()),
+                "model=flux-general-xx-v9.9",
+            ),
+        ] {
+            let opts = Options::builder().model(model).build();
+            assert_eq!(
+                transcription
+                    .flux_request_with_options(opts)
+                    .urlencoded()
+                    .unwrap(),
+                wire
+            );
+        }
+
+        let opts = Options::builder()
+            .model(Model::FluxGeneralMultiV1_5)
+            .keyterms(["Deepgram", "customer service"])
+            .language_hint(["en", "es"])
+            .build();
+        assert_eq!(
+            transcription
+                .flux_request_with_options(opts)
+                .urlencoded()
+                .unwrap(),
+            "model=flux-general-multi-v1.5&keyterm=Deepgram&keyterm=customer+service&language_hint=en&language_hint=es"
+        );
     }
 }
