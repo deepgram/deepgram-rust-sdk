@@ -485,6 +485,12 @@ pub struct FluxWord {
     /// The end time of the word, in seconds
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub end: Option<f64>,
+
+    /// The language code attributed to this word, such as `es`. The server
+    /// only sends it when `flux-general-multi-v1.5` serves the stream, so it
+    /// is `None` otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
 }
 
 /// One model serving a Flux STT request, from the `model_info` array of the
@@ -556,6 +562,21 @@ mod tests {
         assert_eq!(info.len(), 1);
         assert_eq!(info[0].uuid, "7f9c2f5e-3c1a-4c38-9a1e-2b7d1f0c6a11");
         assert_eq!(info[0].name, "flux-general-en-v1.5");
+    }
+
+    #[test]
+    fn turn_info_word_language_parses_when_present() {
+        let json = r#"{"type":"TurnInfo","request_id":"550e8400-e29b-41d4-a716-446655440000","sequence_id":14,"event":"EndOfTurn","turn_index":1,"audio_window_start":1.3,"audio_window_end":3.4,"transcript":"mi bank","words":[{"word":"mi","confidence":0.96,"start":2.1,"end":2.26,"language":"es"},{"word":"bank","confidence":0.95,"start":2.34,"end":2.58,"language":"en"},{"word":"ok","confidence":0.9}],"end_of_turn_confidence":0.9}"#;
+        let response: FluxResponse = serde_json::from_str(json).unwrap();
+        let FluxResponse::TurnInfo { words, .. } = response else {
+            panic!("expected TurnInfo, got {response:?}");
+        };
+        let languages: Vec<Option<&str>> = words.iter().map(|w| w.language.as_deref()).collect();
+        assert_eq!(languages, vec![Some("es"), Some("en"), None]);
+
+        // An absent language stays absent when the word is serialized again.
+        let back = serde_json::to_string(&words[2]).unwrap();
+        assert_eq!(back, r#"{"word":"ok","confidence":0.9}"#);
     }
 
     #[test]
