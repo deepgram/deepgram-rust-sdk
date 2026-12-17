@@ -8,8 +8,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [0.16.0](https://github.com/deepgram/deepgram-rust-sdk/compare/0.15.0...0.16.0) (2026-12-17)
 
 
+### ⚠ BREAKING CHANGES
+
+* **tls:** Applications that disable default features must enable `reqwest-rustls` or `reqwest-no-provider`. Applications using `reqwest-no-provider` must install a Rustls crypto provider before constructing `Deepgram`.
+
 ### Added
 
+* **tls:** allow selecting reqwest Rustls provider ([#162](https://github.com/deepgram/deepgram-rust-sdk/issues/162)) ([b71a379](https://github.com/deepgram/deepgram-rust-sdk/commit/b71a379e0f8a7b689d1053b127f664b2cc09d1b2))
 * **flux:** add versioned Flux STT models, Connected model_info and per-word language ([#222](https://github.com/deepgram/deepgram-rust-sdk/issues/222)) ([25bf83d](https://github.com/deepgram/deepgram-rust-sdk/commit/25bf83deff9de1e8074141ff0c1ac8fe6c72067e))
 
 
