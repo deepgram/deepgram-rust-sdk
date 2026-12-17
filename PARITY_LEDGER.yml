@@ -1,6 +1,6 @@
 schema_version: 1
 status: in_progress
-last_verified: 2026-11-19
+last_verified: 2026-12-08
 
 # This ledger defines the bounded comparison set for Rust SDK parity. Refresh
 # these revisions together before changing a parity status.
@@ -16,7 +16,9 @@ last_verified: 2026-11-19
 sources:
   api_spec:
     repository: deepgram/deepgram-docs
-    revision: 2677eb4ddbf533b700725bb71a46633e858b8466
+    # Pre-merge pin: deepgram-docs PR #1415 head (Flux STT v1.5 spec). Re-pin to
+    # the merge commit after PR #1415 merges. Previous pin: 2677eb4ddbf533b700725bb71a46633e858b8466.
+    revision: 5281babfe307b4f0ed655f8460a5a46f1e3ed26b # pre-merge, PR #1415; re-pin after merge
     openapi: api/specs/openapi/openapi.yml
     asyncapi: api/specs/asyncapi/asyncapi.yml
   generated_sdks:

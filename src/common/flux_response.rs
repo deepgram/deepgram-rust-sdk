@@ -485,6 +485,57 @@ pub struct FluxWord {
     /// The end time of the word, in seconds
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub end: Option<f64>,
+
+    /// The language code attributed to this word, such as `es`. The server
+    /// only sends it when `flux-general-multi-v1.5` serves the stream, so it
+    /// is `None` otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
+}
+
+/// One model serving a Flux STT request, from the `model_info` array of the
+/// `Connected` message.
+///
+/// [`FluxResponse::Connected`] does not carry this field. Read it with
+/// `FluxHandle::model_info` or `FluxStream::model_info` once the `Connected`
+/// message has arrived.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct FluxModelInfo {
+    /// The unique identifier of the model.
+    pub uuid: String,
+
+    /// The model name reported by the server. Treat it as an opaque string;
+    /// do not assume a particular format.
+    pub name: String,
+}
+
+impl FluxModelInfo {
+    /// Extract `model_info` from a raw `Connected` frame.
+    ///
+    /// Returns `None` for any other message type, when the field is absent,
+    /// and when it does not have the expected shape, so a malformed or
+    /// missing field never fails the stream.
+    pub(crate) fn from_connected_frame(text: &str) -> Option<Vec<FluxModelInfo>> {
+        #[derive(Deserialize)]
+        struct ConnectedFrame {
+            #[serde(rename = "type")]
+            kind: String,
+            #[serde(default)]
+            model_info: Option<Vec<FluxModelInfo>>,
+        }
+
+        // Only `Connected` carries `model_info`; skip the parse for every
+        // other frame.
+        if !text.contains("\"Connected\"") {
+            return None;
+        }
+        let frame: ConnectedFrame = serde_json::from_str(text).ok()?;
+        if frame.kind != "Connected" {
+            return None;
+        }
+        frame.model_info
+    }
 }
 
 #[cfg(test)]
@@ -495,6 +546,60 @@ mod tests {
     fn deserialize_connected() {
         let json = r#"{"type": "Connected", "request_id": "550e8400-e29b-41d4-a716-446655440000", "sequence_id": 0}"#;
         let response: FluxResponse = serde_json::from_str(json).unwrap();
+        assert!(matches!(response, FluxResponse::Connected { .. }));
+    }
+
+    #[test]
+    fn deserialize_connected_with_model_info() {
+        let json = r#"{"type":"Connected","request_id":"550e8400-e29b-41d4-a716-446655440000","sequence_id":0,"model_info":[{"uuid":"7f9c2f5e-3c1a-4c38-9a1e-2b7d1f0c6a11","name":"flux-general-en-v1.5"}]}"#;
+        let response: FluxResponse = serde_json::from_str(json).unwrap();
+        assert!(matches!(
+            response,
+            FluxResponse::Connected { sequence_id: 0, .. }
+        ));
+
+        let info = FluxModelInfo::from_connected_frame(json).unwrap();
+        assert_eq!(info.len(), 1);
+        assert_eq!(info[0].uuid, "7f9c2f5e-3c1a-4c38-9a1e-2b7d1f0c6a11");
+        assert_eq!(info[0].name, "flux-general-en-v1.5");
+    }
+
+    #[test]
+    fn turn_info_word_language_parses_when_present() {
+        let json = r#"{"type":"TurnInfo","request_id":"550e8400-e29b-41d4-a716-446655440000","sequence_id":14,"event":"EndOfTurn","turn_index":1,"audio_window_start":1.3,"audio_window_end":3.4,"transcript":"mi bank","words":[{"word":"mi","confidence":0.96,"start":2.1,"end":2.26,"language":"es"},{"word":"bank","confidence":0.95,"start":2.34,"end":2.58,"language":"en"},{"word":"ok","confidence":0.9}],"end_of_turn_confidence":0.9}"#;
+        let response: FluxResponse = serde_json::from_str(json).unwrap();
+        let FluxResponse::TurnInfo { words, .. } = response else {
+            panic!("expected TurnInfo, got {response:?}");
+        };
+        let languages: Vec<Option<&str>> = words.iter().map(|w| w.language.as_deref()).collect();
+        assert_eq!(languages, vec![Some("es"), Some("en"), None]);
+
+        // An absent language stays absent when the word is serialized again.
+        let back = serde_json::to_string(&words[2]).unwrap();
+        assert_eq!(back, r#"{"word":"ok","confidence":0.9}"#);
+    }
+
+    #[test]
+    fn connected_without_model_info_still_parses() {
+        let json = r#"{"type":"Connected","request_id":"550e8400-e29b-41d4-a716-446655440000","sequence_id":0}"#;
+        let response: FluxResponse = serde_json::from_str(json).unwrap();
+        assert!(matches!(
+            response,
+            FluxResponse::Connected { sequence_id: 0, .. }
+        ));
+        assert_eq!(FluxModelInfo::from_connected_frame(json), None);
+    }
+
+    #[test]
+    fn model_info_ignores_other_and_malformed_frames() {
+        // Not a Connected frame, even though a transcript mentions it.
+        let turn = r#"{"type":"TurnInfo","transcript":"\"Connected\"","model_info":[{"uuid":"u","name":"n"}]}"#;
+        assert_eq!(FluxModelInfo::from_connected_frame(turn), None);
+
+        // Wrong shape: model_info is ignored rather than failing the stream.
+        let malformed = r#"{"type":"Connected","request_id":"550e8400-e29b-41d4-a716-446655440000","sequence_id":0,"model_info":{"name":"flux-general-en"}}"#;
+        assert_eq!(FluxModelInfo::from_connected_frame(malformed), None);
+        let response: FluxResponse = serde_json::from_str(malformed).unwrap();
         assert!(matches!(response, FluxResponse::Connected { .. }));
     }
 
